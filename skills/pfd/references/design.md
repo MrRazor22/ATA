@@ -14,6 +14,19 @@ Start from the actions callers need and the data that moves between them. Conver
 
 In AgentCore, `Context`, `LLM`, and `Toolbox` are core capabilities. Memory and retrieval can contribute to context without creating separate coordination duties for the agent. A streaming context write can accept an entire message or a sequence of typed deltas through the same operation. Clearing persisted history belongs to session storage, and token usage can travel in a message event, avoiding unrelated mutations on the context contract.
 
+### Work through one contract decision
+
+Suppose the UI displays text as it arrives, tools currently return a complete result, and context stores messages. Start with the caller's intended workflow: ask the model, feed its events to context, run requested tools, and feed their events back to context.
+
+| Candidate design | Question to test it | Decision |
+| --- | --- | --- |
+| Return only displayable content from a context write | Who owns the decision about what a user sees? | Return the typed message events context actually handles. Let the UI select displayable content. |
+| Give tools a separate result path | Can an immediate result and progress from a long-running tool follow the same route? | A tool can emit one complete event today or several events as work progresses. Both flow into context. |
+| Assemble deltas in the agent loop | Which component must turn partial input into usable context? | Let context own ingestion. The loop can pass events directly and a message record can remain passive. |
+| Add a method for a possible future context source | Does any current caller need a new operation? | Try feeding that source through the existing input contract. Add an operation only when a real new responsibility appears. |
+
+The deliberate choice was to keep the agent loop as readable as its plain-English description. The symmetry between tools and model output emerged while testing that choice against actual events. Use the same questions in other domains and let the answers determine the shape.
+
 ## Policies and layers
 
 | Design question | Placement |
@@ -61,6 +74,6 @@ The model can also apply to UI composition. A form owns the interaction, the sub
 
 ## Code economy
 
-PFD favors fewer responsibilities, paths, and types to hold in mind. Counts help locate crowded files and contracts. The original small-system examples used roughly 1,000 to 3,000 lines as a scale illustration. Evaluate real code against its domain, supported behavior, and integration needs. Preserve meaningful names, separate cohesive responsibilities, and retain the code needed for validation, error handling, and compatibility.
+PFD favors fewer responsibilities, paths, and types to hold in mind. Counts help locate crowded files and contracts. The author's rough scale for a modest system was about 1,000–1,500 lines for its runnable core and around 5,000 end to end. These figures describe two different scopes. Use them as illustrations only. Evaluate real code against its domain, supported behavior, and integration needs. Preserve meaningful names, separate cohesive responsibilities, and retain the code needed for validation, error handling, and compatibility.
 
 Prefer standard solutions for commodity work. Compare an existing project utility, the standard library, and a well-maintained package by their fit and total ownership cost. Count configuration, compatibility, conversions, and adapter code alongside the implementation removed. Keep the domain contract independent of the selected package so callers can stay stable.

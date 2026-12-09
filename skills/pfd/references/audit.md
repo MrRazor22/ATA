@@ -52,7 +52,7 @@
 
 ## NAMING & FOLDER STRUCTURE
 33. 1:1 folder/namespace topology — disk layout directly mirrors the architectural boundary tree, zero orphan files.
-34. Give independent primitives their own domain directories. Keep simple policies and small records within their owner's boundary.
+34. Compare the directory tree with the domain boundaries. A small boundary can occupy one file. Group related files where their common owner becomes clear.
 35. Directory names holistically represent everything inside as collective capability — never duplicate an inner class name.
 36. Zero meta-naming anywhere: `Manager`, `Service`, `Helper`, `Utils`, `Common`, `DTO`, `Contract`, `Components` are banned in all namespaces, directories, and files.
 37. All names use strict domain nouns — zero procedural verbs, zero gerunds.

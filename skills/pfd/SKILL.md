@@ -10,10 +10,10 @@ description: >-
 ## 1. Primitives
 
 - A **primitive** is the smallest meaningful operational boundary that owns a complete domain responsibility. Its **contract** states what callers can ask it to do and what they get back. Its implementation owns how the work happens.
-- Start from real caller workflows. Name the few core capabilities they need, sketch their inputs and outputs, and check that callers can compose them directly. Split a boundary when it has independent responsibilities, and combine operations that belong to one lifecycle.
-- Use the language's native interface, protocol, trait, or equivalent contract. Call through the contract. Keep operations essential and general enough for known variations. Question a contract that grows beyond four or five operations or accumulates convenience overloads.
+- Write the main caller's workflow in plain English. Name the few capabilities needed to run it end to end. Sketch the call sequence using only their contracts. If the caller must assemble, translate, or stage another primitive's data, revisit who owns that work. Split a boundary when it has independent responsibilities, and combine operations that belong to one lifecycle.
+- Use the language's native interface, protocol, trait, or equivalent contract. Call through the contract. For each operation, identify today's caller. For each parameter and result, ask which promise every valid implementation must keep. Try one plausible variation. Remove restrictions specific to today's implementation and omit features that only the hypothetical caller needs. Question a contract that grows beyond four or five operations or accumulates convenience overloads.
 - Exchange typed domain data and native values. Group fields that describe one concept into a passive record (DTO). Keep business behavior, framework handles, callbacks, untyped bags, and policy dependencies out of core method signatures. Model meaningful variants explicitly.
-- For trade-offs and examples, read [design principles](references/design.md).
+- For a worked example of choosing and testing a contract, read [design principles](references/design.md).
 
 ## 2. Sub-primitives and layers
 
@@ -23,7 +23,7 @@ description: >-
 
 ## 3. Structure, naming, and code quality
 
-- Make folders and namespaces follow the boundary tree. Give each independent primitive a domain-named directory. Keep the contract, primary implementation, and small associated records together when readable. Place supporting policies, layers, and substantial records beside the boundary they serve. Keep simple components flat.
+- Make folders and namespaces follow the boundary tree. Sketch the ownership tree and compare it with the layout. A named file can express a small boundary. Give related files a domain-named directory when grouping them makes ownership clearer. Keep the contract, primary implementation, and small associated records together when readable. Place supporting policies, layers, and substantial records beside the boundary they serve. Keep simple components flat.
 - Use concrete domain nouns for types, files, and directories. Name implementation files after their primary implementation and contract-only files after the contract. Use the `Layer` suffix for decorators. Avoid generic buckets such as `Manager`, `Helper`, `Utils`, and `Common`.
 - Keep contract methods and their implementations in direct correspondence. Write each method as a readable sequence of domain operations. Keep primitive implementations free of private methods. Inline trivial steps, extract a policy when a decision varies, and colocate pure transformations with the domain data or operation they serve. Keep implementation details encapsulated.
 - Seek natural symmetry in peer contracts, names, and data flows. Align genuinely shared semantics and preserve meaningful differences. Keep orchestration direct and remove pass-through wrappers, adapter chains, and staging state that the owning primitive can absorb.
