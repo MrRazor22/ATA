@@ -25,7 +25,7 @@
 ## IMPLEMENTATION DISCIPLINE
 11. Inspect files around 150 lines for multiple responsibilities. Keep cohesive code together.
 12. Exact 1:1 correspondence between interface contract and concrete implementation — each public method maps directly to one contract method.
-13. Keep primitive implementations free of private methods. Inline trivial steps, colocate pure transforms, or move misplaced behavior to the boundary or policy that owns it.
+13. Inspect private methods for misplaced behavior. Inline trivial steps used once, colocate shared pure transforms, and move varying decisions to their owning policy. Check that single-item and batch paths use one implementation of any shared domain rule.
 14. Methods read as direct domain operations. Where telemetry is useful, log once at the point of meaningful context and execution. Reserve additional logs for exceptional paths.
 15. Inject variable decisions as policies and put changeable thresholds on the strategy that owns them.
 16. Supply sensible defaults for policies and tuning values. Make required runtime resources explicit.
@@ -72,4 +72,4 @@
 47. Compare source lines over the same scope. Explain growth needed for behavior, correctness, compatibility, or clarity. Check whether a standard or established dependency would reduce total implementation and integration code.
 48. Fix bugs where the violated invariant belongs. Keep validation and error handling at the boundary that owns them.
 49. Zero speculative code, zero unsolicited additions, zero defensive boilerplate — do exactly what is needed, nothing more.
-50. Verify retained capabilities through existing entry points and tests. Include relevant edge cases and name any behavior you could not verify.
+50. Verify retained behavior through its existing entry points. For streaming or batch operations, check when state becomes visible as well as the final outcome. Name any behavior you could not verify.
