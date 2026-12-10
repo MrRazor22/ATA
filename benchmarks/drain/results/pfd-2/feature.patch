@@ -1,0 +1,41 @@
+--- a/Drain.py
++++ b/Drain.py
+@@ -320,6 +320,38 @@
+         clusters = self._cluster_lines(accepted)
+         return self._result_records(accepted, clusters)
+ 
++    def parse_sources(self, sources):
++        """Parse named log sources jointly without file or parser-state effects.
++
++        Each source supplies its own Drain format and line iterable. Physical
++        source line numbers include lines rejected by that source's format.
++        """
++        accepted = []
++        seen_names = set()
++        for source_name, log_format, lines in sources:
++            if source_name in seen_names:
++                raise ValueError("Source names must be unique within a call")
++            seen_names.add(source_name)
++
++            headers, regex = self.generate_logformat_regex(log_format)
++            if "Content" not in headers:
++                raise ValueError("Each source log format must contain <Content>")
++
++            for source_line, line in enumerate(lines, start=1):
++                try:
++                    match = regex.search(line.strip())
++                    if match is None:
++                        continue
++                    fields = {header: match.group(header) for header in headers}
++                except Exception:
++                    continue
++                fields["Source"] = source_name
++                fields["SourceLine"] = source_line
++                accepted.append((len(accepted) + 1, fields))
++
++        clusters = self._cluster_lines(accepted)
++        return self._result_records(accepted, clusters)
++
+     def printTree(self, node, dep):
+         pStr = ""
+         for i in range(dep):

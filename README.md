@@ -42,6 +42,23 @@ When one boundary owns a rule, changes to that rule can stay in one place. Measu
 
 ## Benchmark
 
+### Real code and an unseen follow-up
+
+We used the 376-line Drain parser from LogPAI's Logparser and checked it against 2,284 lines of upstream log data. Two GPT‑6 Luna runs per condition first separated in-memory parsing from CSV file I/O. Fresh sessions then added joint clustering across named sources with different log formats. Each follow-up started from that run's own saved architecture. [Pinned upstream code](https://github.com/logpai/logparser/tree/d9d4180784cde9afef990eeeb458591011933f9b/logparser/Drain)
+
+| Run | Architecture changes | Follow-up changes | Final checks |
+| --- | ---: | ---: | ---: |
+| Baseline 1 | +83 / −53 | +45 / −3 | 6/6 |
+| Baseline 2 | +92 / −55 | +71 / −16 | 6/6 |
+| PFD 1 | +82 / −63 | +54 / −9 | 6/6 |
+| PFD 2 | +73 / −20 | +32 / −0 | 6/6 |
+
+The PFD runs had **47.5 lines of median follow-up churn versus 67.5 for baseline**, counting additions and deletions together. The result varied by run. PFD 1 rewrote more than Baseline 1. PFD 2 added the feature without deleting or replacing any existing lines by reusing its clustering and result paths. It still duplicated some input-decoding logic.
+
+The table shows the submissions after corrections. On the first feature attempt, both baseline runs passed and one of two PFD runs passed. This is evidence from one real component and one feature, with two runs per condition. The protocol, patches, first attempts, and commands are available to replay. [Drain architecture benchmark](benchmarks/drain/README.md)
+
+### Smaller holdout
+
 We evaluated a frozen PFD skill on two new Python maintenance tickets with GPT‑6 Luna. The same model tackled the same starter code three times per condition. The requests and checks were fixed before generation.
 
 | Metric across completed runs | Baseline | With PFD |
@@ -54,7 +71,7 @@ These tickets showed a tie on correctness and no code-size advantage for PFD. On
 
 The earlier development benchmark showed a specific improvement after tuning the skill. A shipment batch implementation passed all 13 checks in 42 lines versus 53 for baseline and kept each carrier rule in one place. That case informed the skill before the holdout. [Development benchmark](benchmarks/README.md)
 
-Replay both benchmarks with `python -B benchmarks/run.py`.
+Replay the smaller benchmarks with `python -B benchmarks/run.py`.
 
 ## For AI Agents
 

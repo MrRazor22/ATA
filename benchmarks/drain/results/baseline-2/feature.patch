@@ -1,0 +1,123 @@
+--- a/Drain.py
++++ b/Drain.py
+@@ -229,8 +229,12 @@
+ 
+     def _build_results(self, log_df, clusters):
+         """Build ordered structured records and templates from clustered rows."""
+-        log_templates = [""] * log_df.shape[0]
+-        log_templateids = [""] * log_df.shape[0]
++        if hasattr(log_df, "iterrows"):
++            rows = [row.to_dict() for _, row in log_df.iterrows()]
++        else:
++            rows = list(log_df)
++        log_templates = [""] * len(rows)
++        log_templateids = [""] * len(rows)
+         for cluster in clusters:
+             template_str = " ".join(cluster.logTemplate)
+             template_id = hashlib.md5(template_str.encode("utf-8")).hexdigest()[0:8]
+@@ -239,8 +243,8 @@
+                 log_templateids[log_id - 1] = template_id
+ 
+         records = []
+-        for position, (_, row) in enumerate(log_df.iterrows()):
+-            record = row.to_dict()
++        for position, row in enumerate(rows):
++            record = dict(row)
+             record["EventId"] = log_templateids[position]
+             record["EventTemplate"] = log_templates[position]
+             if self.keep_para:
+@@ -306,24 +310,28 @@
+         clusters = []
+         count = 0
+         for _, line in log_df.iterrows():
+-            logID = line["LineId"]
+-            logmessageL = self.preprocess(line["Content"]).strip().split()
+-            matchCluster = self.treeSearch(rootNode, logmessageL)
+-            if matchCluster is None:
+-                newCluster = Logcluster(logTemplate=logmessageL, logIDL=[logID])
+-                clusters.append(newCluster)
+-                self.addSeqToPrefixTree(rootNode, newCluster)
+-            else:
+-                newTemplate = self.getTemplate(logmessageL, matchCluster.logTemplate)
+-                matchCluster.logIDL.append(logID)
+-                if " ".join(newTemplate) != " ".join(matchCluster.logTemplate):
+-                    matchCluster.logTemplate = newTemplate
++            self._cluster_message(rootNode, clusters, line["Content"], line["LineId"])
+             count += 1
+             if count % 1000 == 0 or count == len(log_df):
+                 print("Processed {0:.1f}% of log lines.".format(
+                     count * 100.0 / len(log_df)
+                 ))
+         return clusters
++
++    def _cluster_message(self, root_node, clusters, content, line_id):
++        """Add one accepted message to the shared Drain clustering implementation."""
++        message = self.preprocess(content).strip().split()
++        match = self.treeSearch(root_node, message)
++        if match is None:
++            cluster = Logcluster(logTemplate=message, logIDL=[line_id])
++            clusters.append(cluster)
++            self.addSeqToPrefixTree(root_node, cluster)
++            return
++
++        new_template = self.getTemplate(message, match.logTemplate)
++        match.logIDL.append(line_id)
++        if " ".join(new_template) != " ".join(match.logTemplate):
++            match.logTemplate = new_template
+ 
+     def parse_lines(self, lines):
+         """Cluster an iterable of raw log lines without changing parser state or writing files."""
+@@ -347,6 +355,53 @@
+         clusters = self._cluster_rows(log_df)
+         return self._build_results(log_df, clusters)
+ 
++    def parse_sources(self, sources):
++        """Parse multiple named formats into one shared set of Drain clusters.
++
++        The input and its line iterables are consumed only once. ``SourceLine``
++        counts physical lines, while ``LineId`` counts accepted records globally.
++        This method is in-memory only and does not alter file-parser state.
++        """
++        root_node = Node()
++        clusters = []
++        rows = []
++        seen_names = set()
++        line_id = 0
++
++        for source_name, log_format, lines in sources:
++            try:
++                duplicate = source_name in seen_names
++            except TypeError:
++                raise ValueError("source names must be unique and hashable")
++            if duplicate:
++                raise ValueError("duplicate source name: {!r}".format(source_name))
++            seen_names.add(source_name)
++
++            headers, regex = self.generate_logformat_regex(log_format)
++            if "Content" not in headers:
++                raise ValueError("each source log format must contain <Content>")
++
++            source_line = 0
++            for raw_line in lines:
++                source_line += 1
++                line = raw_line.rstrip("\r\n")
++                try:
++                    match = regex.search(line.strip())
++                    if match is None:
++                        raise ValueError("line does not match log format")
++                    row = dict(zip(headers, [match.group(header) for header in headers]))
++                    accepted_id = line_id + 1
++                    row["LineId"] = accepted_id
++                    row["Source"] = source_name
++                    row["SourceLine"] = source_line
++                    self._cluster_message(root_node, clusters, row["Content"], accepted_id)
++                    line_id = accepted_id
++                    rows.append(row)
++                except Exception:
++                    print("[Warning] Skip line: " + raw_line)
++
++        return self._build_results(rows, clusters)
++
+     def load_data(self):
+         headers, regex = self.generate_logformat_regex(self.log_format)
+         self.df_log = self.log_to_dataframe(

@@ -1,0 +1,81 @@
+--- a/Drain.py
++++ b/Drain.py
+@@ -278,25 +278,69 @@
+         ]
+         return records, templates
+ 
+-    def parse_lines(self, lines):
+-        """Parse iterable log lines without changing parser state or writing files."""
+-        headers, regex = self.generate_logformat_regex(self.log_format)
++    def _parse_source_lines(self, lines, log_format, source_name=None):
++        """Yield accepted rows and messages while tracking physical line numbers."""
++        headers, regex = self.generate_logformat_regex(log_format)
+         messages = []
+         rows = []
+-        line_id = 0
+-        for line in lines:
++        for source_line, line in enumerate(lines, 1):
+             try:
+                 match = regex.search(line.strip())
+                 parsed = {header: match.group(header) for header in headers}
+             except Exception:
+                 continue
+-            line_id += 1
+-            row = {"LineId": line_id}
++            row = {}
+             row.update(parsed)
++            if source_name is not None:
++                row["Source"] = source_name
++                row["SourceLine"] = source_line
+             rows.append(row)
+-            messages.append((line_id, row["Content"]))
+-        clusters = self._cluster_messages(messages)
++            messages.append(row["Content"])
++        return headers, rows, messages
++
++    def _cluster_rows(self, rows, contents):
++        """Assign global accepted line IDs, then cluster all records together."""
++        for line_id, row in enumerate(rows, 1):
++            row["LineId"] = line_id
++        clusters = self._cluster_messages(
++            (row["LineId"], content) for row, content in zip(rows, contents)
++        )
+         return self._build_results(rows, clusters)
++
++    def parse_lines(self, lines):
++        """Parse iterable log lines without changing parser state or writing files."""
++        _, rows, contents = self._parse_source_lines(lines, self.log_format)
++        return self._cluster_rows(rows, contents)
++
++    def parse_sources(self, sources):
++        """Cluster records from named, independently formatted log sources."""
++        names = set()
++        rows = []
++        contents = []
++        headers_in_order = []
++        for source_name, log_format, lines in sources:
++            if source_name in names:
++                raise ValueError("source names must be unique within a call")
++            names.add(source_name)
++            headers, source_rows, source_contents = self._parse_source_lines(
++                lines, log_format, source_name
++            )
++            for header in headers:
++                if header not in headers_in_order:
++                    headers_in_order.append(header)
++            rows.extend(source_rows)
++            contents.extend(source_contents)
++
++        # Keep each row limited to its own format fields while ensuring a stable
++        # output shape across sources, matching parse_lines' record-list contract.
++        for row in rows:
++            ordered = {header: row.get(header) for header in headers_in_order}
++            ordered["Source"] = row["Source"]
++            ordered["SourceLine"] = row["SourceLine"]
++            row.clear()
++            row.update(ordered)
++
++        return self._cluster_rows(rows, contents)
+ 
+     def printTree(self, node, dep):
+         pStr = ""

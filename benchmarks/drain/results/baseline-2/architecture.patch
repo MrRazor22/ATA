@@ -1,0 +1,198 @@
+--- a/Drain.py
++++ b/Drain.py
+@@ -212,44 +212,60 @@
+         return retVal
+ 
+     def outputResult(self, logClustL):
+-        log_templates = [0] * self.df_log.shape[0]
+-        log_templateids = [0] * self.df_log.shape[0]
+-        df_events = []
+-        for logClust in logClustL:
+-            template_str = " ".join(logClust.logTemplate)
+-            occurrence = len(logClust.logIDL)
+-            template_id = hashlib.md5(template_str.encode("utf-8")).hexdigest()[0:8]
+-            for logID in logClust.logIDL:
+-                logID -= 1
+-                log_templates[logID] = template_str
+-                log_templateids[logID] = template_id
+-            df_events.append([template_id, template_str, occurrence])
+-
+-        df_event = pd.DataFrame(
+-            df_events, columns=["EventId", "EventTemplate", "Occurrences"]
+-        )
+-        self.df_log["EventId"] = log_templateids
+-        self.df_log["EventTemplate"] = log_templates
++        records, templates = self._build_results(self.df_log, logClustL)
++        for column in ["EventId", "EventTemplate"]:
++            self.df_log[column] = [record[column] for record in records]
+         if self.keep_para:
+-            self.df_log["ParameterList"] = self.df_log.apply(
+-                self.get_parameter_list, axis=1
+-            )
++            self.df_log["ParameterList"] = [record["ParameterList"] for record in records]
+         self.df_log.to_csv(
+             os.path.join(self.savePath, self.logName + "_structured.csv"), index=False
+         )
+ 
+-        occ_dict = dict(self.df_log["EventTemplate"].value_counts())
+-        df_event = pd.DataFrame()
+-        df_event["EventTemplate"] = self.df_log["EventTemplate"].unique()
+-        df_event["EventId"] = df_event["EventTemplate"].map(
+-            lambda x: hashlib.md5(x.encode("utf-8")).hexdigest()[0:8]
+-        )
+-        df_event["Occurrences"] = df_event["EventTemplate"].map(occ_dict)
+-        df_event.to_csv(
++        pd.DataFrame(templates).to_csv(
+             os.path.join(self.savePath, self.logName + "_templates.csv"),
+             index=False,
+             columns=["EventId", "EventTemplate", "Occurrences"],
+         )
++
++    def _build_results(self, log_df, clusters):
++        """Build ordered structured records and templates from clustered rows."""
++        log_templates = [""] * log_df.shape[0]
++        log_templateids = [""] * log_df.shape[0]
++        for cluster in clusters:
++            template_str = " ".join(cluster.logTemplate)
++            template_id = hashlib.md5(template_str.encode("utf-8")).hexdigest()[0:8]
++            for log_id in cluster.logIDL:
++                log_templates[log_id - 1] = template_str
++                log_templateids[log_id - 1] = template_id
++
++        records = []
++        for position, (_, row) in enumerate(log_df.iterrows()):
++            record = row.to_dict()
++            record["EventId"] = log_templateids[position]
++            record["EventTemplate"] = log_templates[position]
++            if self.keep_para:
++                record["ParameterList"] = self.get_parameter_list_for_row(
++                    row["Content"], record["EventTemplate"]
++                )
++            records.append(record)
++
++        # Existing CSV ordering is first occurrence of each template in input order.
++        template_order = []
++        occurrence_counts = {}
++        for template in log_templates:
++            if template not in occurrence_counts:
++                template_order.append(template)
++                occurrence_counts[template] = 0
++            occurrence_counts[template] += 1
++        templates = [
++            {
++                "EventId": hashlib.md5(template.encode("utf-8")).hexdigest()[0:8],
++                "EventTemplate": template,
++                "Occurrences": occurrence_counts[template],
++            }
++            for template in template_order
++        ]
++        return records, templates
+ 
+     def printTree(self, node, dep):
+         pStr = ""
+@@ -274,44 +290,62 @@
+         print("Parsing file: " + os.path.join(self.path, logName))
+         start_time = datetime.now()
+         self.logName = logName
++        self.load_data()
++        logCluL = self._cluster_rows(self.df_log)
++
++        if not os.path.exists(self.savePath):
++            os.makedirs(self.savePath)
++
++        self.outputResult(logCluL)
++
++        print("Parsing done. [Time taken: {!s}]".format(datetime.now() - start_time))
++
++    def _cluster_rows(self, log_df):
++        """Cluster accepted rows using a new prefix tree for each invocation."""
+         rootNode = Node()
+-        logCluL = []
+-
+-        self.load_data()
+-
++        clusters = []
+         count = 0
+-        for idx, line in self.df_log.iterrows():
++        for _, line in log_df.iterrows():
+             logID = line["LineId"]
+             logmessageL = self.preprocess(line["Content"]).strip().split()
+             matchCluster = self.treeSearch(rootNode, logmessageL)
+-
+-            # Match no existing log cluster
+             if matchCluster is None:
+                 newCluster = Logcluster(logTemplate=logmessageL, logIDL=[logID])
+-                logCluL.append(newCluster)
++                clusters.append(newCluster)
+                 self.addSeqToPrefixTree(rootNode, newCluster)
+-
+-            # Add the new log message to the existing cluster
+             else:
+                 newTemplate = self.getTemplate(logmessageL, matchCluster.logTemplate)
+                 matchCluster.logIDL.append(logID)
+                 if " ".join(newTemplate) != " ".join(matchCluster.logTemplate):
+                     matchCluster.logTemplate = newTemplate
+-
+             count += 1
+-            if count % 1000 == 0 or count == len(self.df_log):
+-                print(
+-                    "Processed {0:.1f}% of log lines.".format(
+-                        count * 100.0 / len(self.df_log)
+-                    )
+-                )
+-
+-        if not os.path.exists(self.savePath):
+-            os.makedirs(self.savePath)
+-
+-        self.outputResult(logCluL)
+-
+-        print("Parsing done. [Time taken: {!s}]".format(datetime.now() - start_time))
++            if count % 1000 == 0 or count == len(log_df):
++                print("Processed {0:.1f}% of log lines.".format(
++                    count * 100.0 / len(log_df)
++                ))
++        return clusters
++
++    def parse_lines(self, lines):
++        """Cluster an iterable of raw log lines without changing parser state or writing files."""
++        headers, regex = self.generate_logformat_regex(self.log_format)
++        rows = []
++        line_id = 0
++        for raw_line in lines:
++            line = raw_line.rstrip("\r\n")
++            try:
++                match = regex.search(line.strip())
++                if match is None:
++                    raise ValueError("line does not match log format")
++                message = [match.group(header) for header in headers]
++                row = dict(zip(headers, message))
++                line_id += 1
++                row["LineId"] = line_id
++                rows.append(row)
++            except Exception:
++                print("[Warning] Skip line: " + raw_line)
++        log_df = pd.DataFrame(rows, columns=["LineId"] + headers)
++        clusters = self._cluster_rows(log_df)
++        return self._build_results(log_df, clusters)
+ 
+     def load_data(self):
+         headers, regex = self.generate_logformat_regex(self.log_format)
+@@ -360,13 +394,16 @@
+         return headers, regex
+ 
+     def get_parameter_list(self, row):
+-        template_regex = re.sub(r"<.{1,5}>", "<*>", row["EventTemplate"])
++        return self.get_parameter_list_for_row(row["Content"], row["EventTemplate"])
++
++    def get_parameter_list_for_row(self, content, event_template):
++        template_regex = re.sub(r"<.{1,5}>", "<*>", event_template)
+         if "<*>" not in template_regex:
+             return []
+         template_regex = re.sub(r"([^A-Za-z0-9])", r"\\\1", template_regex)
+         template_regex = re.sub(r"\\ +", r"\\s+", template_regex)
+         template_regex = "^" + template_regex.replace("\<\*\>", "(.*?)") + "$"
+-        parameter_list = re.findall(template_regex, row["Content"])
++        parameter_list = re.findall(template_regex, content)
+         parameter_list = parameter_list[0] if parameter_list else ()
+         parameter_list = (
+             list(parameter_list)

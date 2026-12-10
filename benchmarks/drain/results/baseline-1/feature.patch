@@ -1,0 +1,73 @@
+--- a/Drain.py
++++ b/Drain.py
+@@ -237,10 +237,15 @@
+                 template_by_id[line_id] = (event_id, template)
+ 
+         records = []
+-        for _, row in df_log.iterrows():
++        if isinstance(df_log, pd.DataFrame):
++            rows = (row for _, row in df_log.iterrows())
++        else:
++            rows = iter(df_log)
++        for row in rows:
+             event_id, template = template_by_id[row["LineId"]]
+             record = {"LineId": int(row["LineId"])}
+-            for column in df_log.columns:
++            columns = df_log.columns if isinstance(df_log, pd.DataFrame) else row.keys()
++            for column in columns:
+                 if column != "LineId":
+                     record[column] = row[column]
+             record["EventId"] = event_id
+@@ -306,7 +311,11 @@
+         """Cluster accepted dataframe rows using a fresh tree."""
+         rootNode = Node()
+         logCluL = []
+-        for _, line in df_log.iterrows():
++        if isinstance(df_log, pd.DataFrame):
++            rows = (row for _, row in df_log.iterrows())
++        else:
++            rows = iter(df_log)
++        for line in rows:
+             logID = line["LineId"]
+             logmessageL = self.preprocess(line["Content"]).strip().split()
+             matchCluster = self.treeSearch(rootNode, logmessageL)
+@@ -343,6 +352,39 @@
+         clusters = self._cluster_rows(df_log)
+         return self._build_results(clusters, df_log)
+ 
++    def parse_sources(self, sources):
++        """Parse differently formatted sources into one shared Drain tree.
++
++        Sources and their line iterables are consumed once, in order. Invalid
++        lines are skipped just as they are by :meth:`parse_lines`.
++        """
++        seen_names = set()
++        rows = []
++        next_line_id = 1
++        for source_name, log_format, lines in sources:
++            if source_name in seen_names:
++                raise ValueError("source names must be unique")
++            seen_names.add(source_name)
++            headers, regex = self.generate_logformat_regex(log_format)
++            if "Content" not in headers:
++                raise ValueError("log_format must contain a <Content> field")
++            for source_line, line in enumerate(lines, 1):
++                try:
++                    match = regex.search(line.strip())
++                    if match is None:
++                        raise ValueError("line does not match log_format")
++                    row = {header: match.group(header) for header in headers}
++                except Exception:
++                    continue
++                row["LineId"] = next_line_id
++                row["Source"] = source_name
++                row["SourceLine"] = source_line
++                rows.append(row)
++                next_line_id += 1
++
++        clusters = self._cluster_rows(rows)
++        return self._build_results(clusters, rows)
++
+     def load_data(self):
+         headers, regex = self.generate_logformat_regex(self.log_format)
+         self.df_log = self.log_to_dataframe(
