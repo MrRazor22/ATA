@@ -8,6 +8,7 @@ import sys
 root = Path(__file__).resolve().parent
 shipments = root / "shipments"
 agent_loop = root / "agent-loop"
+holdout = root / "holdout"
 
 
 def run(project, verifier, *options):
@@ -45,3 +46,6 @@ if __name__ == "__main__":
         checks = run(project, agent_loop / "verify.py")
         legacy = run(project, agent_loop / "verify.py", "--legacy")
         print(f"Tool loop | {project.name} | {source_lines(project)} | {checks} | legacy: {legacy}")
+    for project in sorted((holdout / "results").iterdir()):
+        checks = run(project, holdout / "verify.py")
+        print(f"Holdout | {project.name} | {source_lines(project)} | {checks}")
